@@ -1,0 +1,23 @@
+plugins { id "com.android.application" version "8.7.3" }
+
+android {
+    namespace "it.iv3hga.puro"
+    compileSdk 35
+    defaultConfig {
+        applicationId "it.iv3hga.puro"
+        minSdk 26
+        targetSdk 34
+        versionCode 2
+        versionName "1.1.0"
+    }
+    flavorDimensions "variante"
+    productFlavors { base { dimension "variante" }; player { dimension "variante" } }
+    // stessa firma di build.sh: gli aggiornamenti si installano sopra
+    def chiave = rootProject.file("firma.keystore")
+    if (chiave.exists()) {
+        signingConfigs { puro { storeFile chiave; storePassword "puro-iv3hga"; keyAlias "puro"; keyPassword "puro-iv3hga" } }
+        buildTypes { debug { signingConfig signingConfigs.puro }; release { signingConfig signingConfigs.puro } }
+    }
+    compileOptions { sourceCompatibility JavaVersion.VERSION_1_8; targetCompatibility JavaVersion.VERSION_1_8 }
+    lint { abortOnError false }
+}

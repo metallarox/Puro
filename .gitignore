@@ -1,0 +1,8 @@
+out/
+.gradle/
+build/
+local.properties
+.idea/
+*.apk
+# chiave privata: conservala, ma non pubblicarla
+firma.keystore

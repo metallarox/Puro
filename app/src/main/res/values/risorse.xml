@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Puro</string>
+    <color name="nero">#FF000000</color>
+    <style name="Puro" parent="@android:style/Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@android:color/transparent</item>
+        <item name="android:windowShowWallpaper">true</item>
+        <item name="android:colorAccent">#FF12BDB0</item>
+        <item name="android:windowDrawsSystemBarBackgrounds">true</item>
+    </style>
+    <style name="Puro.Impostazioni" parent="@android:style/Theme.Material.NoActionBar">
+        <item name="android:colorAccent">#FF12BDB0</item>
+    </style>
+</resources>
