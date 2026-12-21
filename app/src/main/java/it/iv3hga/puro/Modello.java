@@ -22,6 +22,8 @@ import java.util.Set;
 public final class Modello {
     public static final int VERSIONE = 1;
     public static final int MAX_BARRA = 6;
+    /** Sotto questa larghezza (%) un'app sulla home torna semplice testo. */
+    public static final int MIN_RIQUADRO = 15;
 
     public enum Tipo { BOOL, INT, COLORE, SCELTA }
 
@@ -59,21 +61,38 @@ public final class Modello {
 
     /** Un oggetto posizionabile sulla home. x e y sono frazioni 0..1 dello spazio libero. */
     public static final class Elemento {
-        public String tipo;           // ora, data, batteria, app, nota, player
+        public String tipo;           // ora, data, batteria, app, nota, player, barra
         public float x, y;
         public int misura;            // sp
         public Integer colore;        // null = colore del tema
-        public int larghezza = 90;    // solo player, % della home
-        public int altezza = 124;     // solo player, dp
+        public int larghezza;         // player, barra e app, % della home; app: 0 = quanto il nome
+        public int altezza;           // player e app a riquadro, dp
         public String app = "";       // chiave app
         public String testo = "";     // nota, oppure nome dell'app di riserva
 
         public Elemento(String tipo, float x, float y, int misura) {
             this.tipo = tipo; this.x = x; this.y = y; this.misura = misura;
+            larghezza = tipo.equals("player") ? 90 : tipo.equals("barra") ? 100 : 0;
+            altezza = tipo.equals("player") ? 124 : 56;
+        }
+
+        /** App con sfondo e icona, larga quanto si vuole. */
+        public boolean riquadro() { return tipo.equals("app") && larghezza > 0; }
+
+        /** Riporta le dimensioni entro i limiti del tipo. */
+        void limita() {
+            if (tipo.equals("app")) {
+                larghezza = larghezza < MIN_RIQUADRO ? 0 : Math.min(100, larghezza);
+                altezza = Math.max(40, Math.min(160, altezza));
+            } else {
+                larghezza = Math.max(tipo.equals("barra") ? 30 : 45, Math.min(100, larghezza));
+                // l'altezza della barra è un parametro: vale anche quando è fissa
+                if (tipo.equals("player")) altezza = Math.max(90, Math.min(240, altezza));
+            }
         }
     }
 
-    public static final String[] TIPI = {"ora", "data", "batteria", "app", "nota", "player"};
+    public static final String[] TIPI = {"ora", "data", "batteria", "app", "nota", "player", "barra"};
     static final String[] AZIONI = {"Nessuna", "Menu", "Cerca", "Notifiche", "Impostazioni"};
     public static final List<Param> PARAMS;
     private static final Map<String, Param> INDICE = new HashMap<String, Param>();
@@ -108,8 +127,10 @@ public final class Modello {
         i("Tema", true, "raggio", "Angoli arrotondati", 14, 0, 32, "dp");
 
         b("Barra fissa", false, "barraMostra", "Mostra la barra", true);
-        s("Barra fissa", false, "barraPosizione", "Posizione", "In alto", "In alto", "In basso");
-        i("Barra fissa", true, "barraAltezza", "Altezza", 56, 40, 96, "dp");
+        s("Barra fissa", false, "barraPosizione", "Posizione", "In alto", "In alto", "In basso", "Libera");
+        i("Barra fissa", true, "barraAltezza", "Altezza", 56, 40, 160, "dp");
+        i("Barra fissa", true, "barraIcona", "Dimensione icone", 36, 18, 144, "dp");
+        i("Barra fissa", true, "barraTesto", "Dimensione nomi", 16, 10, 34, "sp");
         b("Barra fissa", false, "barraIcone", "Icone delle app", true);
         b("Barra fissa", false, "barraNomi", "Nomi delle app", true);
         b("Barra fissa", false, "barraMedia", "Comandi musica", true);
@@ -186,6 +207,17 @@ public final class Modello {
         home.add(new Elemento("batteria", 0.06f, 0.26f, 14));
     }
 
+    /** Vero se la barra sta sulla home e si sposta come gli altri elementi. */
+    public boolean barraLibera() { return si("barraMostra") && str("barraPosizione").equals("Libera"); }
+
+    /** Posto della barra sulla home; lo crea la prima volta. */
+    public Elemento elementoBarra() {
+        for (Elemento e : home) if (e.tipo.equals("barra")) return e;
+        Elemento e = new Elemento("barra", .5f, .4f, 16);
+        home.add(e);
+        return e;
+    }
+
     // --- accesso ai parametri ---
     public Object val(String k) {
         Object v = valori.get(k);
@@ -250,7 +282,10 @@ public final class Modello {
                     j.put("x", Math.round(e.x * 10000) / 10000.0);
                     j.put("y", Math.round(e.y * 10000) / 10000.0);
                     j.put("misura", e.misura);
-                    if (e.tipo.equals("player")) { j.put("larghezza", e.larghezza); j.put("altezza", e.altezza); }
+                    if (e.tipo.equals("player") || e.tipo.equals("barra") || e.riquadro()) {
+                        j.put("larghezza", e.larghezza);
+                        j.put("altezza", e.altezza);
+                    }
                     if (e.colore != null) j.put("colore", scriviColore(e.colore));
                     if (e.app.length() > 0) j.put("app", e.app);
                     if (e.testo.length() > 0) j.put("testo", e.testo);
@@ -311,11 +346,17 @@ public final class Modello {
             boolean noto = false;
             for (String t : TIPI) noto |= t.equals(tipo);
             if (!noto) continue;
+            if (tipo.equals("barra")) { // ce n'è una sola
+                boolean doppia = false;
+                for (Elemento x : home) doppia |= x.tipo.equals("barra");
+                if (doppia) continue;
+            }
             Elemento e = new Elemento(tipo, frazione(j.optDouble("x", 0)), frazione(j.optDouble("y", 0)),
                     Math.max(8, Math.min(160, j.optInt("misura", 20))));
             e.colore = leggiColore(j.optString("colore", ""));
-            e.larghezza = Math.max(45, Math.min(100, j.optInt("larghezza", 90)));
-            e.altezza = Math.max(90, Math.min(240, j.optInt("altezza", 124)));
+            e.larghezza = j.optInt("larghezza", e.larghezza);
+            e.altezza = j.optInt("altezza", e.altezza);
+            e.limita();
             e.app = j.optString("app", "");
             e.testo = j.optString("testo", "");
             home.add(e);

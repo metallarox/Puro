@@ -30,6 +30,8 @@ final class HomeCanvas extends ViewGroup {
         void spostato();
         Player player();
         void toccaPlayer();
+        /** La barra delle app se è libera sulla home, altrimenti null. */
+        View barra();
     }
 
     private final Modello m;
@@ -52,7 +54,7 @@ final class HomeCanvas extends ViewGroup {
             @Override public boolean onSingleTapUp(MotionEvent e) {
                 if (modifica) return false;
                 View v = sotto(e);
-                if (v != null && !comandoPlayer(v, e)) tocca((Modello.Elemento) v.getTag());
+                if (v != null && !comandoPlayer(v, e) && !comandoBarra(v, e)) tocca((Modello.Elemento) v.getTag());
                 return true;
             }
 
@@ -94,6 +96,22 @@ final class HomeCanvas extends ViewGroup {
         return false;
     }
 
+    /** App o comando della barra sotto il dito. */
+    private View figlioBarra(View v, MotionEvent e) {
+        if (!((Modello.Elemento) v.getTag()).tipo.equals("barra")) return null;
+        float x = e.getX() - v.getLeft();
+        for (int i = 0; i < ((ViewGroup) v).getChildCount(); i++) {
+            View f = ((ViewGroup) v).getChildAt(i);
+            if (x >= f.getLeft() && x < f.getRight()) return f;
+        }
+        return null;
+    }
+
+    private boolean comandoBarra(View v, MotionEvent e) {
+        View f = figlioBarra(v, e);
+        return f != null && f.performClick();
+    }
+
     private void tocca(Modello.Elemento e) {
         if (e.tipo.equals("player")) { ascolto.toccaPlayer(); return; }
         if (e.tipo.equals("app") || e.tipo.equals("ora") || e.tipo.equals("data") || e.tipo.equals("batteria")) ascolto.avvia(e);
@@ -109,9 +127,10 @@ final class HomeCanvas extends ViewGroup {
     }
 
     private void cornice(View v) {
-        boolean player = ((Modello.Elemento) v.getTag()).tipo.equals("player");
+        Modello.Elemento e = (Modello.Elemento) v.getTag();
+        boolean fondo = e.tipo.equals("player") || e.tipo.equals("barra") || e.riquadro();
         if (!modifica) {
-            v.setBackground(player ? Ui.tondo(getContext(), m.num("barraSfondo"), m.num("raggio")) : null);
+            v.setBackground(fondo ? Ui.tondo(getContext(), m.num("barraSfondo"), m.num("raggio")) : null);
             return;
         }
         android.graphics.drawable.GradientDrawable g = Ui.tondo(getContext(), Ui.alfa(m.num("accento"), 28), m.num("raggio"));
@@ -122,10 +141,13 @@ final class HomeCanvas extends ViewGroup {
     void ricostruisci() {
         removeAllViews();
         for (final Modello.Elemento e : m.home) {
+            if (e.tipo.equals("barra") && ascolto.barra() == null) continue; // è fissa in alto o in basso
             View v = crea(e);
             v.setTag(e);
             int s = Ui.dp(getContext(), 8);
             if (e.tipo.equals("player")) v.setPadding(s * 2, s, s * 2, s);
+            else if (e.tipo.equals("barra")) v.setPadding(s, 0, s, 0);
+            else if (e.riquadro()) v.setPadding(s * 3 / 2, 0, s * 3 / 2, 0);
             else v.setPadding(s, s / 2, s, s / 2);
             // i tocchi li gestisce questa vista; il click serve a TalkBack
             v.setOnClickListener(new OnClickListener() {
@@ -141,6 +163,7 @@ final class HomeCanvas extends ViewGroup {
     private View crea(Modello.Elemento e) {
         Context c = getContext();
         if (e.tipo.equals("player")) return creaPlayer(e);
+        if (e.tipo.equals("barra")) return ascolto.barra();
         int col = e.colore != null ? e.colore
                 : m.num(e.tipo.equals("data") || e.tipo.equals("batteria") ? "tenue" : "testo");
         TextView t = Ui.unaRiga(Ui.testo(c, m, "", e.misura, col));
@@ -156,9 +179,10 @@ final class HomeCanvas extends ViewGroup {
         LinearLayout l = new LinearLayout(c);
         l.setGravity(Gravity.CENTER_VERTICAL);
         l.setMinimumHeight(Ui.dp(c, 44));
-        if (m.si("homeIcone") && a != null) {
+        if ((m.si("homeIcone") || e.riquadro()) && a != null) {
             ImageView i = new ImageView(c);
-            int px = Math.round(t.getTextSize() * 1.35f);
+            // nel riquadro l'icona cresce con l'altezza
+            int px = e.riquadro() ? Ui.dp(c, e.altezza - 16) : Math.round(t.getTextSize() * 1.35f);
             LinearLayout.LayoutParams lp = Ui.lp(px, px, 0);
             lp.rightMargin = Ui.dp(c, 12);
             l.addView(i, lp);
@@ -232,9 +256,10 @@ final class HomeCanvas extends ViewGroup {
         for (int i = 0; i < getChildCount(); i++) {
             View v = getChildAt(i);
             Modello.Elemento e = (Modello.Elemento) v.getTag();
-            if (e.tipo.equals("player"))
+            if (e.tipo.equals("player") || e.tipo.equals("barra") || e.riquadro())
                 v.measure(MeasureSpec.makeMeasureSpec(w * e.larghezza / 100, MeasureSpec.EXACTLY),
-                        MeasureSpec.makeMeasureSpec(Math.min(h, Ui.dp(getContext(), e.altezza)), MeasureSpec.EXACTLY));
+                        MeasureSpec.makeMeasureSpec(Math.min(h, Ui.dp(getContext(),
+                                e.tipo.equals("barra") ? m.num("barraAltezza") : e.altezza)), MeasureSpec.EXACTLY));
             else v.measure(MeasureSpec.makeMeasureSpec(w, MeasureSpec.AT_MOST),
                     MeasureSpec.makeMeasureSpec(h, MeasureSpec.AT_MOST));
         }
@@ -292,7 +317,11 @@ final class HomeCanvas extends ViewGroup {
             View v = sotto(e);
             preso = null;
             if (modifica) { if (v != null) prendi(v, e); }
-            else if (v != null) { premuto = v; v.setAlpha(.55f); }
+            else if (v != null) {
+                View f = figlioBarra(v, e);
+                premuto = f != null ? f : v;
+                premuto.setAlpha(.55f);
+            }
         }
         if (az == MotionEvent.ACTION_UP || az == MotionEvent.ACTION_CANCEL) rilascia();
         gesti.onTouchEvent(e);

@@ -43,6 +43,21 @@ public class Prova {
         ok(z.home.size() == 1 && z.home.get(0).x == 1 && z.home.get(0).y == 0 && z.home.get(0).misura == 160, "elementi");
         ok(z.barra.size() == 6, "barra");
         ok(Modello.leggiColore("#12bdb0") == 0xFF12BDB0 && Modello.leggiColore("#12") == null, "colori");
+        // barra libera e app a riquadro
+        Modello l = new Modello();
+        ok(!l.barraLibera() && l.home.size() == 3, "barra fissa in partenza");
+        l.metti("barraPosizione", "Libera");
+        Modello.Elemento eb = l.elementoBarra(); eb.x = .5f; eb.y = .75f; eb.larghezza = 60;
+        ok(l.barraLibera() && l.elementoBarra() == eb && l.home.size() == 4, "una sola barra");
+        Modello.Elemento r = new Modello.Elemento("app", 0, 0, 16); r.app = "a/b"; r.larghezza = 100; r.altezza = 80; l.home.add(r);
+        Modello l2 = new Modello(); l2.importa(l.esporta(false));
+        ok(l2.esporta(false).equals(l.esporta(false)) && l2.elementoBarra().larghezza == 60 && l2.barraLibera(), "barra salvata");
+        ok(l2.home.get(4).riquadro() && l2.home.get(4).larghezza == 100 && l2.home.get(4).altezza == 80, "riquadro salvato");
+        // file della 1.1.0: le app senza larghezza restano testo, il player tiene le sue misure
+        l2.importa("{\"formato\":\"puro\",\"versione\":1,\"parametri\":{},\"home\":[{\"tipo\":\"app\",\"app\":\"a/b\"},{\"tipo\":\"player\"},"
+                + "{\"tipo\":\"barra\",\"larghezza\":1},{\"tipo\":\"barra\"},{\"tipo\":\"app\",\"larghezza\":900,\"altezza\":900}]}");
+        ok(l2.home.size() == 4 && !l2.home.get(0).riquadro() && l2.home.get(1).larghezza == 90 && l2.home.get(1).altezza == 124, "file 1.1.0");
+        ok(l2.home.get(2).larghezza == 30 && l2.home.get(3).larghezza == 100 && l2.home.get(3).altezza == 160, "limiti dimensioni");
         // rubrica e ricerca
         ok(Cerca.lettera(Cerca.normale("Èvento")) == 'E' && Cerca.lettera("7zip") == '#' && Cerca.lettera("") == '#', "lettere");
         ok(Cerca.punteggio("google maps", "goo") == 0 && Cerca.punteggio("google maps", "ma") == 1

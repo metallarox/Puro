@@ -42,6 +42,8 @@ public class HomeActivity extends Activity
     private Player player;
     private int revisione;
     private boolean menuAperto, sicura, registrato;
+    /** Com'è costruita questa schermata: Android può tenerne più d'una, e le altre si aggiornano dopo. */
+    private boolean barraLibera;
     private String primaDiModificare;
     private final Handler ui = new Handler();
 
@@ -142,6 +144,8 @@ public class HomeActivity extends Activity
         LinearLayout.LayoutParams lb = Ui.lp(Ui.PIENO, Ui.dp(this, m.num("barraAltezza")), 0);
         lb.setMargins(s, s, s, s);
 
+        barraLibera = m.barraLibera();
+        if (barraLibera) m.elementoBarra();
         LinearLayout riga = new LinearLayout(this);
         palco = new FrameLayout(this);
         home = new HomeCanvas(this, m, this);
@@ -182,7 +186,7 @@ public class HomeActivity extends Activity
             @Override public void onClick(View v) { fineModifica(true); }
         });
 
-        boolean mostra = m.si("barraMostra"), alto = m.str("barraPosizione").equals("In alto");
+        boolean mostra = m.si("barraMostra") && !barraLibera, alto = m.str("barraPosizione").equals("In alto");
         if (mostra && alto) col.addView(barra, lb);
         col.addView(riga, Ui.lp(Ui.PIENO, 0, 1));
         col.addView(barraModifica);
@@ -221,7 +225,7 @@ public class HomeActivity extends Activity
     // --- barra fissa ---
     private void riempiBarra() {
         barra.removeAllViews();
-        int icona = Math.min(Ui.dp(this, 36), Ui.dp(this, m.num("barraAltezza")) - Ui.dp(this, 14));
+        int icona = Ui.dp(this, Math.min(m.num("barraIcona"), m.num("barraAltezza") - 10));
         boolean conIcone = m.si("barraIcone") || !m.si("barraNomi");
         for (int i = 0; i < m.barra.size(); i++) {
             final int posto = i;
@@ -237,7 +241,7 @@ public class HomeActivity extends Activity
                 elenco.icona(a, v, icona);
             }
             if (m.si("barraNomi") || a == null) {
-                TextView t = Ui.unaRiga(Ui.testo(this, m, a == null ? "Non installata" : a.nome, 16,
+                TextView t = Ui.unaRiga(Ui.testo(this, m, a == null ? "Non installata" : a.nome, m.num("barraTesto"),
                         m.num(a == null ? "tenue" : "testo")));
                 t.setPadding(Ui.dp(this, 8), 0, 0, 0);
                 l.addView(t);
@@ -261,7 +265,7 @@ public class HomeActivity extends Activity
             });
             barra.addView(t, Ui.lp(0, Ui.PIENO, 1));
         }
-        if (home.inModifica() && m.barra.size() < Modello.MAX_BARRA) {
+        if (home.inModifica() && !barraLibera && m.barra.size() < Modello.MAX_BARRA) {
             barra.addView(new Simbolo(this, m, Simbolo.PIU, m.num("accento"), "Aggiungi app alla barra",
                     new View.OnClickListener() {
                         @Override public void onClick(View v) { scegliBarra(-1); }
@@ -301,18 +305,81 @@ public class HomeActivity extends Activity
     }
 
     private void postoBarra(final int posto) {
-        elencoAzioni("Barra", new String[]{"Cambia app", "Aggiungi un'altra app", "Sposta a sinistra", "Togli dalla barra"},
-                new DialogInterface.OnClickListener() {
-                    @Override public void onClick(DialogInterface d, int w) {
-                        if (posto >= m.barra.size()) return;
-                        if (w == 0) { scegliBarra(posto); return; }
-                        if (w == 1) { scegliBarra(-1); return; }
-                        String k = m.barra.remove(posto);
-                        if (w == 2) m.barra.add(Math.max(0, posto - 1), k);
-                        salvaTutto();
-                        riempiBarra();
-                    }
-                });
+        if (posto >= m.barra.size()) return;
+        final String k = m.barra.get(posto);
+        final List<String> v = new ArrayList<String>();
+        v.add("Cambia app");
+        if (elenco.trova(k) != null) v.add("Sposta l'app sulla home");
+        if (!m.barraLibera()) { v.add("Sposta la barra"); v.add("Dimensioni della barra"); }
+        if (m.barra.size() < Modello.MAX_BARRA) v.add("Aggiungi un'altra app");
+        if (posto > 0) v.add("Sposta a sinistra");
+        v.add("Togli dalla barra");
+        elencoAzioni("Barra", v.toArray(new String[0]), new DialogInterface.OnClickListener() {
+            @Override public void onClick(DialogInterface d, int w) {
+                String s = v.get(w);
+                if (s.equals("Sposta la barra")) { posizioneBarra("Libera"); return; }
+                if (s.equals("Dimensioni della barra")) { dimensioneBarra(null); return; }
+                if (s.equals("Aggiungi un'altra app")) { scegliBarra(-1); return; }
+                int p = m.barra.indexOf(k); // può essere cambiata mentre la finestra era aperta
+                if (p < 0) return;
+                if (s.equals("Cambia app")) { scegliBarra(p); return; }
+                if (s.equals("Sposta l'app sulla home")) { dallaBarraAllaHome(k); return; }
+                m.barra.remove(p);
+                if (s.equals("Sposta a sinistra")) m.barra.add(Math.max(0, p - 1), k);
+                salvaTutto();
+                riempiBarra();
+            }
+        });
+    }
+
+    @Override public View barra() { return barraLibera ? barra : null; }
+
+    /** Fissa in alto o in basso, oppure libera sulla home. */
+    private void posizioneBarra(String dove) {
+        fineModifica(true);
+        m.metti("barraPosizione", dove);
+        salvaTutto();
+        costruisci();
+        if (!m.barraLibera()) return;
+        iniziaModifica();
+        Ui.avviso(this, "Trascina la barra dove vuoi, poi tocca Fine");
+    }
+
+    /** Toglie l'app dalla barra e la mette sulla home come riquadro da spostare e ridimensionare. */
+    private void dallaBarraAllaHome(String chiave) {
+        Elenco.App a = elenco.trova(chiave);
+        if (a == null) return;
+        iniziaModifica(); // prima: così Annulla riporta l'app nella barra
+        m.barra.remove(chiave);
+        Modello.Elemento e = new Modello.Elemento("app", .5f, .4f, m.num("barraTesto"));
+        e.app = a.chiave;
+        e.testo = a.nome;
+        e.larghezza = 100;
+        e.altezza = m.num("barraAltezza");
+        nuovo(e);
+        riempiBarra();
+        Ui.avviso(this, "Trascina l'app dove vuoi. Toccala per cambiarne le dimensioni");
+    }
+
+    private void modificaBarra(final Modello.Elemento e) {
+        final List<String> v = new ArrayList<String>();
+        v.add("Dimensioni");
+        for (String k : m.barra) {
+            Elenco.App a = elenco.trova(k);
+            v.add("App: " + (a == null ? "non installata" : a.nome));
+        }
+        if (m.barra.size() < Modello.MAX_BARRA) v.add("Aggiungi un'app");
+        v.add("Fissa in alto");
+        v.add("Fissa in basso");
+        elencoAzioni("Barra", v.toArray(new String[0]), new DialogInterface.OnClickListener() {
+            @Override public void onClick(DialogInterface d, int w) {
+                String s = v.get(w);
+                if (w == 0) dimensioneBarra(e);
+                else if (w <= m.barra.size()) postoBarra(w - 1);
+                else if (s.equals("Aggiungi un'app")) scegliBarra(-1);
+                else posizioneBarra(s.equals("Fissa in alto") ? "In alto" : "In basso");
+            }
+        });
     }
 
     // --- menu e rubrica ---
@@ -536,9 +603,11 @@ public class HomeActivity extends Activity
     }
 
     @Override public void modifica(final Modello.Elemento e) {
+        if (e.tipo.equals("barra")) { modificaBarra(e); return; }
         final boolean app = e.tipo.equals("app"), nota = e.tipo.equals("nota");
         final List<String> v = new ArrayList<String>();
-        v.add("Dimensione (" + e.misura + ")");
+        v.add("Dimensioni");
+        if (app && e.larghezza < 100) v.add("Tutta la riga");
         v.add("Colore");
         if (e.colore != null) v.add("Usa il colore del tema");
         if (app) v.add("Cambia app");
@@ -547,7 +616,8 @@ public class HomeActivity extends Activity
         elencoAzioni("Elemento", v.toArray(new String[0]), new DialogInterface.OnClickListener() {
             @Override public void onClick(DialogInterface d, int w) {
                 String s = v.get(w);
-                if (s.startsWith("Dimensione")) dimensione(e);
+                if (s.equals("Dimensioni")) dimensione(e);
+                else if (s.equals("Tutta la riga")) { e.larghezza = 100; applicato(); }
                 else if (s.equals("Colore")) Scelte.colore(HomeActivity.this, "Colore",
                         e.colore != null ? e.colore : m.num("testo"), new Scelte.SuColore() {
                             @Override public void scelto(int c) { e.colore = c; applicato(); }
@@ -568,55 +638,113 @@ public class HomeActivity extends Activity
 
     private void applicato() { salvaTutto(); home.ricostruisci(); }
 
+    private interface Regola { void valore(int v); }
+
     private void dimensione(final Modello.Elemento e) {
         final int[] prima = {e.misura, e.larghezza, e.altezza};
-        AlertDialog.Builder b = Ui.dialogo(this).setTitle("Dimensione");
-        LinearLayout l = new LinearLayout(b.getContext());
-        l.setOrientation(LinearLayout.VERTICAL);
-        boolean pl = e.tipo.equals("player");
-        cursore(l, e, 0, "Testo", 8, pl ? 32 : 160, e.misura);
-        if (pl) {
-            cursore(l, e, 1, "Larghezza", 45, 100, e.larghezza);
-            cursore(l, e, 2, "Altezza", 90, 240, e.altezza);
+        boolean pl = e.tipo.equals("player"), app = e.tipo.equals("app");
+        LinearLayout l = colonna();
+        final Runnable vedi = new Runnable() {
+            @Override public void run() { home.ricostruisci(); }
+        };
+        cursore(l, "Testo", "sp", 8, pl ? 32 : 160, e.misura, vedi, new Regola() {
+            @Override public void valore(int v) { e.misura = v; }
+        });
+        if (pl || app) {
+            cursore(l, "Larghezza", "%", pl ? 45 : Modello.MIN_RIQUADRO - 1, 100, e.larghezza, vedi, new Regola() {
+                @Override public void valore(int v) { e.larghezza = v; e.limita(); }
+            });
+            cursore(l, app ? "Altezza e icona" : "Altezza", "dp", pl ? 90 : 40, pl ? 240 : 160, e.altezza, vedi, new Regola() {
+                @Override public void valore(int v) {
+                    e.altezza = v;
+                    if (e.tipo.equals("app") && e.larghezza == 0) e.larghezza = 50; // l'altezza vale solo per il riquadro
+                }
+            });
         }
-        AlertDialog d = b.setView(Ui.margini(b.getContext(), l))
+        regola(l, new Runnable() {
+            @Override public void run() { e.misura = prima[0]; e.larghezza = prima[1]; e.altezza = prima[2]; }
+        }, vedi);
+    }
+
+    /** e = posto sulla home, oppure null se la barra è fissa e occupa già tutta la riga. */
+    private void dimensioneBarra(final Modello.Elemento e) {
+        final String[] k = {"barraAltezza", "barraIcona", "barraTesto"};
+        final int[] prima = {m.num(k[0]), m.num(k[1]), m.num(k[2]), e == null ? 0 : e.larghezza};
+        final Runnable vedi = new Runnable() {
+            @Override public void run() {
+                riempiBarra();
+                if (e == null) barra.getLayoutParams().height = Ui.dp(HomeActivity.this, m.num("barraAltezza"));
+                barra.requestLayout();
+            }
+        };
+        LinearLayout l = colonna();
+        if (e != null) cursore(l, "Larghezza", "%", 30, 100, e.larghezza, vedi, new Regola() {
+            @Override public void valore(int v) { e.larghezza = v; }
+        });
+        for (final String q : k) for (Modello.Param p : Modello.PARAMS) if (p.chiave.equals(q))
+            cursore(l, p.nome, p.unita, p.min, p.max, m.num(q), vedi, new Regola() {
+                @Override public void valore(int v) {
+                    m.metti(q, v);
+                    // un'icona più grande fa crescere anche la barra
+                    if (q.equals("barraIcona") && v + 10 > m.num("barraAltezza")) m.metti("barraAltezza", v + 10);
+                }
+            });
+        regola(l, new Runnable() {
+            @Override public void run() {
+                for (int i = 0; i < 3; i++) m.metti(k[i], prima[i]);
+                if (e != null) e.larghezza = prima[3];
+            }
+        }, vedi);
+    }
+
+    private LinearLayout colonna() {
+        LinearLayout l = new LinearLayout(Ui.dialogo(this).getContext());
+        l.setOrientation(LinearLayout.VERTICAL);
+        return l;
+    }
+
+    /** Finestra con i cursori: OK salva, Annulla torna ai valori di prima. */
+    private void regola(LinearLayout l, final Runnable ripristina, final Runnable vedi) {
+        AlertDialog d = Ui.dialogo(this).setTitle("Dimensioni").setView(Ui.margini(l.getContext(), l))
                 .setPositiveButton("OK", new DialogInterface.OnClickListener() {
-                    @Override public void onClick(DialogInterface x, int w) { applicato(); }
+                    @Override public void onClick(DialogInterface x, int w) { salvaTutto(); vedi.run(); }
                 })
                 .setNegativeButton("Annulla", new DialogInterface.OnClickListener() {
                     @Override public void onClick(DialogInterface x, int w) { x.cancel(); }
                 })
                 .setOnCancelListener(new DialogInterface.OnCancelListener() {
-                    @Override public void onCancel(DialogInterface x) {
-                        e.misura = prima[0]; e.larghezza = prima[1]; e.altezza = prima[2];
-                        applicato();
-                    }
+                    @Override public void onCancel(DialogInterface x) { ripristina.run(); salvaTutto(); vedi.run(); }
                 }).create();
         d.getWindow().setGravity(Gravity.BOTTOM); // la home resta visibile mentre si regola
         d.getWindow().clearFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);
         d.show();
     }
 
-    private void cursore(LinearLayout l, final Modello.Elemento e, final int quale, String nome,
-                         final int min, int max, int valore) {
-        TextView t = new TextView(l.getContext());
-        t.setText(nome);
+    private void cursore(LinearLayout l, final String nome, final String unita, final int min, int max, int valore,
+                         final Runnable vedi, final Regola r) {
+        final TextView t = new TextView(l.getContext());
+        t.setText(etichetta(nome, valore, unita));
         l.addView(t);
         android.widget.SeekBar s = new android.widget.SeekBar(l.getContext());
         s.setMax(max - min);
-        s.setProgress(valore - min);
+        s.setProgress(Math.max(0, valore - min));
         s.setContentDescription(nome);
         s.setOnSeekBarChangeListener(new android.widget.SeekBar.OnSeekBarChangeListener() {
             @Override public void onProgressChanged(android.widget.SeekBar x, int v, boolean u) {
-                if (quale == 0) e.misura = v + min;
-                else if (quale == 1) e.larghezza = v + min;
-                else e.altezza = v + min;
-                home.ricostruisci();
+                t.setText(etichetta(nome, v + min, unita));
+                r.valore(v + min);
+                vedi.run();
             }
             @Override public void onStartTrackingTouch(android.widget.SeekBar x) {}
             @Override public void onStopTrackingTouch(android.widget.SeekBar x) {}
         });
         l.addView(s, Ui.lp(Ui.PIENO, Ui.dp(this, 48), 0));
+    }
+
+    private static String etichetta(String nome, int v, String unita) {
+        if (unita.equals("%") && v == 100) return nome + ": tutta la riga";
+        if (unita.equals("%") && v < Modello.MIN_RIQUADRO) return nome + ": quanto il nome";
+        return nome + ": " + v + " " + unita;
     }
 
     private void elencoAzioni(String titolo, String[] voci, DialogInterface.OnClickListener l) {

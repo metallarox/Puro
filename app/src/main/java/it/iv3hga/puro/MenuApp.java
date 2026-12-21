@@ -149,9 +149,10 @@ final class MenuApp extends LinearLayout {
         righe = r;
         evidenza = 0;
         vuoto.setText(q.length() > 0 ? "Nessuna app trovata" : "Carico le app…");
-        ad.notifyDataSetChanged();
+        // un elenco nuovo o nascosto riparte dall'alto; se è in vista resta dov'è
+        if (daUtente || !isShown()) lista.setAdapter(ad);
+        else ad.notifyDataSetChanged();
         if (daUtente) {
-            lista.setSelection(0);
             if (q.length() > 0 && r.size() == 1 && m.si("avvioUnico")) ascolto.avvia((Elenco.App) r.get(0));
         }
     }
@@ -162,8 +163,7 @@ final class MenuApp extends LinearLayout {
         evidenza = 0;
         scorrimentoUtente = false;
         lista.setPadding(0, 0, 0, 0);
-        ad.notifyDataSetChanged();
-        lista.setSelection(0);
+        lista.setAdapter(ad); // riparte dall'alto
     }
 
     /** Porta la lettera al centro della lista ed evidenzia le sue app. */
@@ -175,8 +175,9 @@ final class MenuApp extends LinearLayout {
         int p = Cerca.piuVicina(l, c);
         if (p < 0) return;
         evidenza = l.get(p);
-        // prima notify e poi la posizione: al contrario ListView tornerebbe dov'era
-        ad.notifyDataSetChanged();
+        // con le righe già presenti ListView ignora la nuova posizione (provato su Android 14):
+        // ripartendo da vuota si sposta sempre, e sono solo le poche righe visibili
+        lista.setAdapter(ad);
         lista.setSelectionFromTop(p, altezza / 3);
     }
 

@@ -3,7 +3,7 @@
 #   sudo apt install aapt apksigner zipalign dalvik-exchange libandroid-23-java default-jdk-headless
 set -euo pipefail
 cd "$(dirname "$0")"
-VERSIONE=1.1.0; CODICE=2
+VERSIONE=1.2.0; CODICE=3
 V=${1:-base}   # base (predefinita) oppure player
 S=app/src/main; O=out; J=/usr/lib/android-sdk/platforms/android-23/android.jar
 rm -rf $O; mkdir -p $O/gen $O/classi
