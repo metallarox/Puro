@@ -29,9 +29,13 @@ def tocca(s):
     x,y=mezzo(b); sh("input","tap",str(x),str(y)); time.sleep(1); return True
 def ev(k,x,y): sh("input","motionevent",k,str(int(x)),str(int(y)))
 def avvia(apk):
+    sh("settings","put","global","hide_error_dialogs","1"); time.sleep(20)
     adb("install","-r","finta.apk"); adb("install","-r",apk)
     sh("cmd","package","set-home-activity","it.iv3hga.puro/.HomeActivity")
-    sh("am","start","-n","it.iv3hga.puro/.HomeActivity"); time.sleep(6)
+    sh("am","start","-n","it.iv3hga.puro/.HomeActivity"); time.sleep(8)
+    for _ in range(5):
+        if trova("Rubrica alfabetica"): break
+        tocca("Close app"); sh("am","start","-n","it.iv3hga.puro/.HomeActivity"); time.sleep(4)
 def crash():
     c=subprocess.run(["adb","logcat","-d","-b","crash"],capture_output=True,text=True).stdout
     print("CRASH:",c[-2500:] if "it.iv3hga.puro" in c else "nessuno")
